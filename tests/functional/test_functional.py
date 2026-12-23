@@ -3,6 +3,7 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 import os
+import tempfile
 from contextlib import contextmanager
 
 import testtools
@@ -58,6 +59,28 @@ class FunctionalTests(testtools.TestCase):
         self.b_mgr.ignore_nosec = ignore_nosec
         self.b_mgr.discover_files([path], True)
         self.b_mgr.run_tests()
+
+    def test_function_def_checks_run_on_async_functions(self):
+        """B107 and B503 register for FunctionDef, so async def must report too."""
+        source = (
+            "import ssl\n"
+            "\n"
+            "\n"
+            "async def connect(user, password=\"Admin123\", version=ssl.PROTOCOL_SSLv3):\n"
+            "    pass\n"
+        )
+        with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as handle:
+            handle.write(source)
+            path = handle.name
+        try:
+            self.b_mgr.scores = []
+            self.b_mgr.discover_files([path], True)
+            self.b_mgr.run_tests()
+            found = {(issue.test_id, issue.lineno) for issue in self.b_mgr.get_issue_list()}
+        finally:
+            os.unlink(path)
+
+        self.assertEqual(found, {("B107", 4), ("B503", 4)})
 
     def check_example(self, example_script, expect, ignore_nosec=False):
         """A helper method to test the scores for example scripts.
